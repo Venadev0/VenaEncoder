@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>رمزنگاری متن</title>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;600&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; font-family: 'Vazirmatn', sans-serif; }
+    body {
+      margin: 0; background: #0b0b0b; min-height: 100vh;
+      display: flex; align-items: center; justify-content: center;
+      color: #f5f5f5;
+    }
+    .app {
+      width: 100%; max-width: 520px;
+      background: rgba(255,255,255,0.04);
+      border-radius: 28px; padding: 20px;
+      box-shadow: 0 30px 60px rgba(0,0,0,0.7);
+    }
+    h1 { text-align: center; margin-bottom: 16px; }
+
+    .tabs { display: flex; background: rgba(255,255,255,0.05); border-radius: 18px; overflow: hidden; margin-bottom: 20px; }
+    .tab { flex: 1; text-align: center; padding: 12px; cursor: pointer; }
+    .tab.active { background: rgba(255,200,0,0.15); color: #ffd54f; }
+
+    .section { display: none; }
+    .section.active { display: block; }
+
+    textarea, input {
+      width: 100%; border: none; border-radius: 16px;
+      padding: 14px; margin-top: 12px;
+      background: rgba(255,255,255,0.08); color: #fff; outline: none;
+    }
+    textarea { resize: none; min-height: 100px; }
+
+    button {
+      width: 100%; margin-top: 16px; padding: 14px;
+      border: none; border-radius: 18px;
+      background: linear-gradient(135deg, #ffd54f, #ffb300);
+      color: #000; font-size: 16px; cursor: pointer;
+    }
+
+    .output-box {
+      margin-top: 22px; background: rgba(255,255,255,0.06);
+      border-radius: 20px; padding: 14px;
+    }
+    .output-text { word-break: break-all; font-size: 14px; min-height: 40px; }
+    .copy-btn { margin-top: 12px; background: rgba(255,255,255,0.12); color: #ffd54f; }
+
+    .toast {
+      position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%) translateY(20px);
+      background: rgba(30,30,30,0.95); color: #ffd54f;
+      padding: 12px 20px; border-radius: 16px;
+      opacity: 0; transition: all 0.4s ease;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+<div class="app">
+  <h1>رمزنگاری متن 🔐</h1>
+
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('encrypt')">رمزنگاری</div>
+    <div class="tab" onclick="switchTab('decrypt')">رمزگشایی</div>
+  </div>
+
+  <div id="encrypt" class="section active">
+    <textarea id="plainText" placeholder="هر نوع متنی وارد کن..."></textarea>
+    <input id="encryptKey" type="text" placeholder="کلید رمز (اختیاری)" />
+    <button onclick="encrypt()">رمزنگاری</button>
+  </div>
+
+  <div id="decrypt" class="section">
+    <textarea id="encryptedText" placeholder="متن رمز شده را وارد کن..."></textarea>
+    <input id="decryptKey" type="text" placeholder="کلید رمز (در صورت نیاز)" />
+    <button onclick="decrypt()">رمزگشایی</button>
+  </div>
+
+  <div class="output-box">
+    <div id="output" class="output-text">خروجی اینجا نمایش داده می‌شود</div>
+    <button class="copy-btn" onclick="copyOutput()">کپی متن</button>
+  </div>
+</div>
+<div id="toast" class="toast">کپی شد ✔</div>
+
+<script>
+  function switchTab(tab) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    if (tab === 'encrypt') {
+      document.querySelectorAll('.tab')[0].classList.add('active');
+      document.getElementById('encrypt').classList.add('active');
+    } else {
+      document.querySelectorAll('.tab')[1].classList.add('active');
+      document.getElementById('decrypt').classList.add('active');
+    }
+  }
+
+  // ---- مسیر B : کلید = الگو ----
+
+  function makeSeed(key, salt) {
+    let seed = 0x811c9dc5;
+    const src = key + salt;
+    for (let i = 0; i < src.length; i++) {
+      seed ^= src.charCodeAt(i);
+      seed = Math.imul(seed, 0x01000193);
+    }
+    return seed >>> 0;
+  }
+
+  function prng(seed) {
+    let x = seed;
+    return function () {
+      x ^= x << 13; x ^= x >>> 17; x ^= x << 5;
+      return (x >>> 0) / 4294967296;
+    };
+  }
+
+  function encrypt() {
+    const text = document.getElementById('plainText').value;
+    const key = document.getElementById('encryptKey').value || '';
+    const salt = Math.random().toString(36).slice(2, 10);
+
+    const seed = makeSeed(key, salt);
+    const rand = prng(seed);
+
+    let bytes = [];
+    for (let i = 0; i < text.length; i++) {
+      const noise = Math.floor(rand() * 256);
+      bytes.push(text.charCodeAt(i) ^ noise);
+    }
+
+    const payload = salt + ':' + bytes.join(',');
+    document.getElementById('output').innerText = btoa(payload);
+  }
+
+  function decrypt() {
+    try {
+      const input = atob(document.getElementById('encryptedText').value);
+      const key = document.getElementById('decryptKey').value || '';
+      const [salt, data] = input.split(':');
+      if (!salt || !data) throw 'bad';
+
+      const seed = makeSeed(key, salt);
+      const rand = prng(seed);
+      const nums = data.split(',').map(Number);
+
+      let res = '';
+      for (let i = 0; i < nums.length; i++) {
+        const noise = Math.floor(rand() * 256);
+        res += String.fromCharCode(nums[i] ^ noise);
+      }
+      document.getElementById('output').innerText = res;
+    } catch {
+      document.getElementById('output').innerText = '❌ امکان رمزگشایی وجود ندارد';
+    }
+  }
+
+  function copyOutput() {
+    const text = document.getElementById('output').innerText;
+    if (!text || text.startsWith('❌')) return;
+    navigator.clipboard.writeText(text).then(() => {
+      const toast = document.getElementById('toast');
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 1800);
+    });
+  }
+</script>
+</body>
+</html>
